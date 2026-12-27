@@ -36,6 +36,7 @@ impl Gpu {
         self.status.set_draw_to_display(cmd.draw_to_display());
         self.status.set_texture_disable(cmd.texture_disable());
         self.renderer.ctx.rect_texture = Texture::new(cmd.0 as u16, None);
+        self.renderer.ctx.dithering = cmd.dithering();
 
         GP0State::AwaitCommand
     }
@@ -176,7 +177,7 @@ impl Gpu {
         &mut self,
         params: &[Command],
     ) -> GP0State {
-        let color = Color::new_5bit(params[0].0);
+        let color = Color::new_8bit(params[0].0);
 
         let v0 = parse_xy(params[1].0);
         let v1 = parse_xy(params[2].0);
@@ -202,16 +203,16 @@ impl Gpu {
         let v1 = parse_xy(params[3].0);
         let v2 = parse_xy(params[5].0);
 
-        let c0 = Color::new_5bit(params[0].0);
-        let c1 = Color::new_5bit(params[2].0);
-        let c2 = Color::new_5bit(params[4].0);
+        let c0 = Color::new_8bit(params[0].0);
+        let c1 = Color::new_8bit(params[2].0);
+        let c2 = Color::new_8bit(params[4].0);
 
         self.renderer
             .draw_triangle_shaded::<SEMI_TRANS>([v0, v1, v2], [c0, c1, c2]);
 
         if QUAD {
             let v3 = parse_xy(params[7].0);
-            let c3 = Color::new_5bit(params[6].0);
+            let c3 = Color::new_8bit(params[6].0);
             self.renderer
                 .draw_triangle_shaded::<SEMI_TRANS>([v1, v2, v3], [c1, c2, c3]);
         }
@@ -223,7 +224,7 @@ impl Gpu {
         &mut self,
         params: &[Command],
     ) -> GP0State {
-        let color = Color::new_5bit(params[0].0);
+        let color = Color::new_8bit(params[0].0);
 
         let v0 = parse_xy(params[1].0);
         let v1 = parse_xy(params[3].0);
@@ -265,9 +266,9 @@ impl Gpu {
         &mut self,
         params: &[Command],
     ) -> GP0State {
-        let c0 = Color::new_5bit(params[0].0);
-        let c1 = Color::new_5bit(params[3].0);
-        let c2 = Color::new_5bit(params[6].0);
+        let c0 = Color::new_8bit(params[0].0);
+        let c1 = Color::new_8bit(params[3].0);
+        let c2 = Color::new_8bit(params[6].0);
 
         let v0 = parse_xy(params[1].0);
         let v1 = parse_xy(params[4].0);
@@ -288,7 +289,7 @@ impl Gpu {
             );
 
         if QUAD {
-            let c3 = Color::new_5bit(params[9].0);
+            let c3 = Color::new_8bit(params[9].0);
             let v3 = parse_xy(params[10].0);
             let uv3 = parse_uv(params[11].0);
 
@@ -309,7 +310,7 @@ impl Gpu {
     pub fn gp0_line_mono<const SEMI_TRANS: bool>(&mut self, params: &[Command]) -> GP0State {
         let v0 = parse_xy(params[1].0);
         let v1 = parse_xy(params[2].0);
-        let color = Color::new_5bit(params[0].0);
+        let color = Color::new_8bit(params[0].0);
 
         self.renderer.draw_line::<SEMI_TRANS>([v0, v1], color);
         GP0State::AwaitCommand
@@ -319,8 +320,8 @@ impl Gpu {
         let v0 = parse_xy(params[1].0);
         let v1 = parse_xy(params[3].0);
 
-        let c0 = Color::new_5bit(params[0].0);
-        let c1 = Color::new_5bit(params[2].0);
+        let c0 = Color::new_8bit(params[0].0);
+        let c1 = Color::new_8bit(params[2].0);
 
         self.renderer
             .draw_line_shaded::<SEMI_TRANS>([v0, v1], [c0, c1]);
@@ -333,7 +334,7 @@ impl Gpu {
         colors: &[u32],
     ) -> GP0State {
         let vertices: Vec<Vec2> = vertices.into_iter().map(parse_xy).collect();
-        let color = Color::new_5bit(colors[0]);
+        let color = Color::new_8bit(colors[0]);
 
         for i in 1..vertices.len() {
             self.renderer
@@ -348,7 +349,7 @@ impl Gpu {
         colors: &[u32],
     ) -> GP0State {
         let vertices: Vec<Vec2> = vertices.into_iter().map(parse_xy).collect();
-        let colors: Vec<Color> = colors.iter().copied().map(Color::new_5bit).collect();
+        let colors: Vec<Color> = colors.iter().copied().map(Color::new_8bit).collect();
 
         for i in 1..vertices.len() {
             self.renderer.draw_line_shaded::<SEMI_TRANS>(

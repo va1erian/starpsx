@@ -536,10 +536,6 @@ impl Renderer {
                         );
                     }
 
-                    if self.ctx.rect_texture.dithering {
-                        color.apply_dithering(x, y);
-                    }
-
                     self.vram_write(x, y, color.to_5bit(Some(self.ctx.force_set_masked_bit)));
                 }
 
@@ -604,6 +600,8 @@ impl Renderer {
             e2_row * i32::from(c0.b) + e3_row * i32::from(c1.b) + e1_row * i32::from(c2.b);
 
         let sum = e1_row + e2_row + e3_row;
+        // Colors are counted like texels, see `draw_triangle_textured`
+        let half = sum / 2;
 
         for y in min_y..=max_y {
             let mut e1 = e1_row;
@@ -616,9 +614,9 @@ impl Renderer {
             for x in min_x..=max_x {
                 if e1 >= bias1 && e2 >= bias2 && e3 >= bias3 {
                     let mut color = Color {
-                        r: (r_num / sum) as u8,
-                        g: (g_num / sum) as u8,
-                        b: (b_num / sum) as u8,
+                        r: ((r_num + half) / sum) as u8,
+                        g: ((g_num + half) / sum) as u8,
+                        b: ((b_num + half) / sum) as u8,
                         m: 0,
                     };
 
@@ -630,7 +628,7 @@ impl Renderer {
                         );
                     }
 
-                    if self.ctx.rect_texture.dithering {
+                    if self.ctx.dithering {
                         color.apply_dithering(x, y);
                     }
 
@@ -729,7 +727,7 @@ impl Renderer {
                             );
                         }
 
-                        if tex.texture.dithering {
+                        if self.ctx.dithering {
                             color.apply_dithering(x, y);
                         }
 
@@ -841,9 +839,9 @@ impl Renderer {
                         let mut color = Color::new_5bit(texel);
                         if BLEND {
                             color.blend(Color {
-                                r: (r_num / sum) as u8,
-                                g: (g_num / sum) as u8,
-                                b: (b_num / sum) as u8,
+                                r: ((r_num + half) / sum) as u8,
+                                g: ((g_num + half) / sum) as u8,
+                                b: ((b_num + half) / sum) as u8,
                                 m: 0,
                             });
                         }
@@ -856,7 +854,7 @@ impl Renderer {
                             );
                         }
 
-                        if tex.texture.dithering {
+                        if self.ctx.dithering {
                             color.apply_dithering(x, y);
                         }
 
@@ -920,6 +918,44 @@ mod tests {
         (0..63)
             .map(|x| renderer.vram_read(LEFT + x, 0) - 1)
             .collect()
+    }
+
+    #[test]
+    fn a_texel_is_multiplied_in_5_bits() {
+        let gray = |level: u8| Color {
+            r: level,
+            g: level,
+            b: level,
+            m: 0,
+        };
+        for (texel, by, wanted) in [(31, 128, 248), (31, 64, 124), (31, 255, 255), (1, 127, 7)] {
+            let mut color = Color::new_5bit(texel);
+            color.blend(gray(by));
+            assert_eq!(color.r, wanted, "{texel} by {by}");
+        }
+    }
+
+    #[test]
+    fn only_shaded_faces_are_dithered() {
+        let mut renderer = Renderer::default();
+        renderer.ctx.drawing_area_bottom_right = Vec2::new(1023, 511);
+        renderer.ctx.dithering = true;
+        let corners = [Vec2::new(0, 0), Vec2::new(64, 0), Vec2::new(0, 64)];
+        let gray = Color {
+            r: 104,
+            g: 104,
+            b: 104,
+            m: 0,
+        };
+        let shades = |renderer: &Renderer| {
+            let line: std::collections::BTreeSet<u16> =
+                (0..4).map(|x| renderer.vram_read(x, 1) & 31).collect();
+            line.len()
+        };
+        renderer.draw_triangle::<false>(corners, gray);
+        assert_eq!(shades(&renderer), 1);
+        renderer.draw_triangle_shaded::<false>(corners, [gray; 3]);
+        assert_eq!(shades(&renderer), 2);
     }
 
     #[test]

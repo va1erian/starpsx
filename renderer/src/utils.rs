@@ -22,34 +22,6 @@ const DITHER_TABLE: [[i8; 4]; 4] = [
     [3, -1, 2, -2],
 ];
 
-pub trait From5Bit {
-    fn to_color(self) -> Color;
-}
-
-impl From5Bit for u16 {
-    fn to_color(self) -> Color {
-        let r = convert_5bit_to_8bit(self & 0x1F);
-        let g = convert_5bit_to_8bit((self >> 5) & 0x1F);
-        let b = convert_5bit_to_8bit((self >> 10) & 0x1F);
-        let m = (self >> 15) as u8;
-        Color { r, g, b, m }
-    }
-}
-
-impl From5Bit for u32 {
-    fn to_color(self) -> Color {
-        let r = (self & 0xFF) as u16;
-        let g = ((self >> 8) & 0xFF) as u16;
-        let b = ((self >> 16) & 0xFF) as u16;
-
-        let r = convert_5bit_to_8bit(r >> 3);
-        let g = convert_5bit_to_8bit(g >> 3);
-        let b = convert_5bit_to_8bit(b >> 3);
-
-        Color { r, g, b, m: 0 }
-    }
-}
-
 impl Color {
     pub const BLACK: Self = Self {
         r: 0,
@@ -58,8 +30,13 @@ impl Color {
         m: 0xFF,
     };
 
-    pub fn new_5bit<T: From5Bit>(pixel: T) -> Self {
-        pixel.to_color()
+    #[must_use]
+    pub const fn new_5bit(pixel: u16) -> Self {
+        let r = convert_5bit_to_8bit(pixel & 0x1F);
+        let g = convert_5bit_to_8bit((pixel >> 5) & 0x1F);
+        let b = convert_5bit_to_8bit((pixel >> 10) & 0x1F);
+        let m = (pixel >> 15) as u8;
+        Self { r, g, b, m }
     }
 
     #[must_use]
@@ -108,10 +85,12 @@ impl Color {
         self.b = ((i32::from(back.b) * w0 + i32::from(self.b) * w1) >> 2).clamp(0, 255) as u8;
     }
 
+    /// Multiplies a texel by the color of a primitive. The chip has only 5 bits of the
+    /// texel, so white is 31 * 8 and not 255.
     pub fn blend(&mut self, poly: Self) {
-        self.r = ((u16::from(self.r) * u16::from(poly.r)) >> 7).min(255) as u8;
-        self.g = ((u16::from(self.g) * u16::from(poly.g)) >> 7).min(255) as u8;
-        self.b = ((u16::from(self.b) * u16::from(poly.b)) >> 7).min(255) as u8;
+        self.r = ((u16::from(self.r & 0xF8) * u16::from(poly.r)) >> 7).min(255) as u8;
+        self.g = ((u16::from(self.g & 0xF8) * u16::from(poly.g)) >> 7).min(255) as u8;
+        self.b = ((u16::from(self.b & 0xF8) * u16::from(poly.b)) >> 7).min(255) as u8;
     }
 }
 
@@ -148,6 +127,9 @@ pub struct DrawContext {
     pub display_ver_range: u16,
 
     pub rect_texture: Texture,
+
+    /// Set by GP0(E1h) only: a polygon's texture page does not change it
+    pub dithering: bool,
 
     pub preserve_masked_pixels: bool,
     pub force_set_masked_bit: bool,
@@ -205,7 +187,6 @@ pub struct Texture {
     clut: Option<Clut>,
 
     pub transparency_weights: (i32, i32),
-    pub dithering: bool,
     pub draw_to_display: bool,
 }
 
@@ -224,7 +205,6 @@ impl Texture {
             _ => unreachable!("2 bit value cant reach here"),
         };
 
-        let dithering = (data >> 9) & 1 != 0;
         let draw_to_display = (data >> 10) & 1 != 0;
 
         Self {
@@ -234,7 +214,6 @@ impl Texture {
             clut,
 
             transparency_weights,
-            dithering,
             draw_to_display,
         }
     }
