@@ -191,32 +191,52 @@ impl System {
         self.audio_samples.clear();
 
         while self.audio_samples.len() != SAMPLES_PER_FRAME {
-            if let Some(event) = self.scheduler.get_next_event() {
-                match event {
-                    Event::VBlankStart => self.frame_buffer = Some(self.enter_vsync(show_vram)),
-                    Event::VBlankEnd => self.exit_vsync(),
-                    Event::HBlankStart => self.enter_hsync(),
-                    Event::HBlankEnd => Timers::exit_hsync(self),
-                    Event::Timer(x) => Timers::process_interrupt(self, x),
-                    Event::SerialSend => Sio0::process_serial_send(self),
-                    Event::CdromResultIrq(x) => CdRom::handle_response(self, x),
-                    Event::DsrOff => self.sio0.turn_off_dsr(),
-                    Event::SpuTick => {
-                        let samples = Spu::tick(self);
-                        self.audio_samples.push(samples);
-                    }
+            self.run_block(show_vram);
+        }
+    }
+
+    /// Run until the next vertical blank, so that every call gives exactly one frame.
+    ///
+    /// `audio_samples` holds the samples of that time, whose number is not always the same.
+    pub fn run_until_vblank(&mut self, show_vram: bool) {
+        self.audio_samples.clear();
+
+        while !self.run_block(show_vram) {}
+    }
+
+    /// Handles the next event that is due and runs 20 instructions. Returns whether that event
+    /// was the start of a vertical blank.
+    fn run_block(&mut self, show_vram: bool) -> bool {
+        let event = self.scheduler.get_next_event();
+        let is_vblank = matches!(event, Some(Event::VBlankStart));
+
+        if let Some(event) = event {
+            match event {
+                Event::VBlankStart => self.frame_buffer = Some(self.enter_vsync(show_vram)),
+                Event::VBlankEnd => self.exit_vsync(),
+                Event::HBlankStart => self.enter_hsync(),
+                Event::HBlankEnd => Timers::exit_hsync(self),
+                Event::Timer(x) => Timers::process_interrupt(self, x),
+                Event::SerialSend => Sio0::process_serial_send(self),
+                Event::CdromResultIrq(x) => CdRom::handle_response(self, x),
+                Event::DsrOff => self.sio0.turn_off_dsr(),
+                Event::SpuTick => {
+                    let samples = Spu::tick(self);
+                    self.audio_samples.push(samples);
                 }
             }
-
-            // Run instructions in blocks of 20
-            for _ in 0..20 {
-                Cpu::run_next_instruction(self);
-                self.check_for_tty_output();
-            }
-
-            // Fixed 2 CPI right now
-            self.scheduler.advance(40);
         }
+
+        // Run instructions in blocks of 20
+        for _ in 0..20 {
+            Cpu::run_next_instruction(self);
+            self.check_for_tty_output();
+        }
+
+        // Fixed 2 CPI right now
+        self.scheduler.advance(40);
+
+        is_vblank
     }
 
     pub fn step_instruction(&mut self, show_vram: bool) {

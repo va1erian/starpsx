@@ -698,6 +698,8 @@ impl Renderer {
         let mut v_row = e2_row * uv0.y + e3_row * uv1.y + e1_row * uv2.y;
 
         let sum = e1_row + e2_row + e3_row;
+        // The chip begins half a texel in and then cuts off the fraction
+        let half = sum / 2;
 
         for y in min_y..=max_y {
             let mut e1 = e1_row;
@@ -710,7 +712,7 @@ impl Renderer {
                 if e1 >= bias1 && e2 >= bias2 && e3 >= bias3 {
                     let texel = tex
                         .texture
-                        .get_texel(self, Vec2::new(u_num / sum, v_num / sum));
+                        .get_texel(self, Vec2::new((u_num + half) / sum, (v_num + half) / sum));
 
                     // Fully black texels are ignored
                     if texel != 0 {
@@ -816,6 +818,8 @@ impl Renderer {
         let mut v_row = e2_row * uv0.y + e3_row * uv1.y + e1_row * uv2.y;
 
         let sum = e1_row + e2_row + e3_row;
+        // The chip begins half a texel in and then cuts off the fraction
+        let half = sum / 2;
 
         for y in min_y..=max_y {
             let mut e1 = e1_row;
@@ -831,7 +835,7 @@ impl Renderer {
                 if e1 >= bias1 && e2 >= bias2 && e3 >= bias3 {
                     let texel = tex
                         .texture
-                        .get_texel(self, Vec2::new(u_num / sum, v_num / sum));
+                        .get_texel(self, Vec2::new((u_num + half) / sum, (v_num + half) / sum));
                     // Fully black texels are ignored
                     if texel != 0 {
                         let mut color = Color::new_5bit(texel);
@@ -882,5 +886,48 @@ impl Renderer {
             u_row += u_dy;
             v_row += v_dy;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::Texture;
+
+    /// The texels taken along the first line of a face that shows `texels` over 64 pixels.
+    fn first_line(texels: i32) -> Vec<u16> {
+        const LEFT: usize = 512;
+
+        let mut renderer = Renderer::default();
+        renderer.ctx.drawing_area_bottom_right = Vec2::new(1023, 511);
+        for x in 0..64 {
+            renderer.vram_write(x, 0, x as u16 + 1);
+        }
+
+        let left = LEFT as i32;
+        let corners = [
+            Vec2::new(left, 0),
+            Vec2::new(left + 64, 0),
+            Vec2::new(left, 64),
+        ];
+        let tex = TextureOptions {
+            texture: Texture::new(2 << 7, None),
+            uvs: [Vec2::new(0, 0), Vec2::new(texels, 0), Vec2::new(0, 0)],
+        };
+        renderer.draw_triangle_textured::<false, false>(corners, Color::BLACK, tex);
+
+        // The right edge is not drawn
+        (0..63)
+            .map(|x| renderer.vram_read(LEFT + x, 0) - 1)
+            .collect()
+    }
+
+    #[test]
+    fn texels_are_counted_from_half_of_one() {
+        let doubled: Vec<u16> = (0..63).map(|x: u16| x.div_ceil(2)).collect();
+        assert_eq!(first_line(32), doubled);
+
+        let same: Vec<u16> = (0..63).collect();
+        assert_eq!(first_line(64), same);
     }
 }
